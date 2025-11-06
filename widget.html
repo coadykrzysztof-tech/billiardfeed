@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>🎱 Billiards Feed</title>
+<style>
+  :root { --bg:#0f1115; --card:#171a21; --text:#e8ecf1; --muted:#98a2b3; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  .wrap { max-width:900px; margin:0 auto; padding:18px; }
+  header { display:flex; gap:10px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
+  h1 { font-size:18px; margin:0; }
+  .controls { display:flex; gap:8px; flex-wrap:wrap; }
+  input, button { background:#0b0d12; color:var(--text); border:1px solid #2a2f3a; border-radius:8px; padding:6px 10px; }
+  button { cursor:pointer; }
+  ul.feed { list-style:none; margin:0; padding:0; display:grid; gap:10px; }
+  .item { background:var(--card); border:1px solid #232834; border-radius:12px; padding:12px; }
+  .title { margin:0 0 6px; font-weight:600; }
+  .title a { color:var(--text); text-decoration:none; }
+  .meta { color:var(--muted); font-size:12px; margin-bottom:8px; display:flex; gap:10px; }
+  .snippet { color:#cbd5e1; margin:0; }
+  footer { color:var(--muted); font-size:12px; margin-top:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🎱 Billiards Feed</h1>
+    <div class="controls">
+      <input id="feeds" size="60"
+        value="https://www.azbilliards.com/feed,https://poolplayers.com/feed,https://billiardgods.com/feed"
+        placeholder="Comma-separated RSS URLs" />
+      <button id="refresh">Refresh</button>
+    </div>
+  </header>
+
+  <ul id="list" class="feed" aria-live="polite"></ul>
+  <footer id="status"></footer>
+</div>
+
+<script>
+const listEl = document.getElementById("list");
+const statusEl = document.getElementById("status");
+const feedsInput = document.getElementById("feeds");
+document.getElementById("refresh").addEventListener("click", load);
+
+const rss2json = (u) => `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(u)}`;
+
+function fmtDate(s) {
+  try { return new Date(s).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"}); }
+  catch { return ""; }
+}
+function stripHTML(s=""){ return s.replace(/<[^>]+>/g," "); }
+
+function itemHTML(it) {
+  const date = it.isoDate || it.pubDate || "";
+  const snip = (it.contentSnippet || "").replace(/\s+/g," ").trim();
+  const clipped = snip.length>220 ? snip.slice(0,220)+"…" : snip;
+  return `
+    <li class="item">
+      <h3 class="title"><a href="${it.link}" target="_blank" rel="noopener">${it.title||"Untitled"}</a></h3>
+      <div class="meta">
+        ${it.source ? `<span>${it.source}</span>` : ""} ${date ? `<span>${fmtDate(date)}</span>` : ""}
+      </div>
+      ${clipped ? `<p class="snippet">${clipped}</p>` : ""}
+    </li>`;
+}
+
+async function load() {
+  listEl.innerHTML = "";
+  statusEl.textContent = "Loading…";
+  const feeds = feedsInput.value.split(",").map(s=>s.trim()).filter(Boolean);
+  try {
+    const results = await Promise.all(feeds.map(async f => {
+      const res = await fetch(rss2json(f));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const source = json.feed?.title || new URL(f).hostname;
+      return (json.items||[]).map(x=>({
+        source, title:x.title, link:x.link,
+        isoDate:x.pubDate, pubDate:x.pubDate,
+        contentSnippet: stripHTML(x.description||"")
+      }));
+    }));
+    const items = results.flat()
+      .sort((a,b)=> new Date(b.isoDate||0) - new Date(a.isoDate||0))
+      .slice(0,30);
+    listEl.innerHTML = items.map(itemHTML).join("");
+    statusEl.textContent = `Loaded ${items.length} items from ${feeds.length} feed(s).`;
+  } catch (e) {
+    statusEl.textContent = `Error: ${e.message}`;
+  }
+}
+load();
+</script>
+</body>
+</html>
